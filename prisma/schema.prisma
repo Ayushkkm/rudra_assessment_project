@@ -1,0 +1,126 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum Platform {
+  FACEBOOK
+  INSTAGRAM
+}
+
+enum PostStatus {
+  DRAFT
+  PENDING_APPROVAL
+  APPROVED
+  REJECTED
+  QUEUED
+  SCHEDULED
+  PROCESSING
+  PUBLISHED
+  FAILED
+}
+
+enum ValidationStatus {
+  UNCHECKED
+  PASSED
+  FLAGGED
+}
+
+enum ApprovalAction {
+  GENERATED
+  REGENERATED
+  EDITED
+  SUBMITTED
+  APPROVED
+  REJECTED
+}
+
+enum JobStatus {
+  QUEUED
+  SCHEDULED
+  PROCESSING
+  PUBLISHED
+  FAILED
+}
+
+model User {
+  id           String   @id @default(cuid())
+  email        String   @unique
+  name         String
+  passwordHash String
+  role         String   @default("EDITOR")
+  createdAt    DateTime @default(now())
+  posts        Post[]
+}
+
+model Post {
+  id               String           @id @default(cuid())
+  userId           String
+  user             User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  businessName     String
+  businessDetails  String
+  topic            String
+  targetAudience   String
+  tone             String
+  platforms        Platform[]
+  caption          String
+  hashtags         String[]
+  cta              String
+  validationStatus ValidationStatus @default(UNCHECKED)
+  validationNotes  Json?
+  status           PostStatus       @default(DRAFT)
+  scheduledAt      DateTime?
+  approvedAt       DateTime?
+  approvedBy       String?
+  rejectionReason  String?
+  publishedAt      DateTime?
+  simulateFailure  Boolean          @default(false)
+  createdAt        DateTime         @default(now())
+  updatedAt        DateTime         @updatedAt
+
+  approvalLogs ApprovalLog[]
+  publishJobs  PublishJob[]
+
+  @@index([userId, status])
+  @@index([createdAt])
+}
+
+model ApprovalLog {
+  id         String         @id @default(cuid())
+  postId     String
+  post       Post           @relation(fields: [postId], references: [id], onDelete: Cascade)
+  action     ApprovalAction
+  actorEmail String
+  note       String?
+  snapshot   Json?
+  createdAt  DateTime       @default(now())
+
+  @@index([postId, createdAt])
+}
+
+model PublishJob {
+  id               String    @id @default(cuid())
+  postId           String
+  post             Post      @relation(fields: [postId], references: [id], onDelete: Cascade)
+  platform         Platform
+  idempotencyKey   String    @unique
+  bullmqJobId      String?
+  status           JobStatus @default(QUEUED)
+  attempts         Int       @default(0)
+  maxAttempts      Int       @default(3)
+  lastError        String?
+  externalPostId   String?
+  providerResponse Json?
+  scheduledFor     DateTime?
+  startedAt        DateTime?
+  completedAt      DateTime?
+  createdAt        DateTime  @default(now())
+  updatedAt        DateTime  @updatedAt
+
+  @@index([postId])
+  @@index([status])
+}
