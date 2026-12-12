@@ -5,51 +5,64 @@ import { prisma } from "@/lib/prisma";
 import { CreatePostSchema } from "@/lib/schemas";
 import { validateClaimsAgainstBusinessDetails } from "@/lib/ai";
 
+export const dynamic = "force-dynamic";
+
 export async function GET(req: NextRequest) {
   const user = await getSessionUser();
   if (!user) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 
-  const statusParam = req.nextUrl.searchParams.get("status");
-  const validStatuses = Object.values(PostStatus);
-  const statusFilter =
-    statusParam && validStatuses.includes(statusParam as PostStatus)
-      ? (statusParam as PostStatus)
-      : undefined;
+  try {
+    const statusParam = req.nextUrl.searchParams.get("status");
+    const validStatuses = Object.values(PostStatus);
+    const statusFilter =
+      statusParam && validStatuses.includes(statusParam as PostStatus)
+        ? (statusParam as PostStatus)
+        : undefined;
 
-  const [posts, totalPosts, scheduledPosts, publishedPosts, failedJobs] = await Promise.all([
-    prisma.post.findMany({
-      where: {
-        userId: user.userId,
-        ...(statusFilter ? { status: statusFilter } : {}),
-      },
+    const allUserPosts = await prisma.post.findMany({
+      where: { userId: user.userId },
       include: {
         approvalLogs: { orderBy: { createdAt: "desc" } },
         publishJobs: { orderBy: { createdAt: "desc" } },
       },
       orderBy: { createdAt: "desc" },
-    }),
-    prisma.post.count({ where: { userId: user.userId } }),
-    prisma.post.count({ where: { userId: user.userId, status: PostStatus.SCHEDULED } }),
-    prisma.post.count({ where: { userId: user.userId, status: PostStatus.PUBLISHED } }),
-    prisma.publishJob.count({
-      where: {
-        post: { userId: user.userId },
-        status: JobStatus.FAILED,
-      },
-    }),
-  ]);
+    });
 
-  return NextResponse.json({
-    metrics: {
-      totalPosts,
-      scheduledPosts,
-      publishedPosts,
-      failedJobs,
-    },
-    posts,
-  });
+    const posts = statusFilter
+      ? allUserPosts.filter((p) => p.status === statusFilter)
+      : allUserPosts;
+
+    const totalPosts = allUserPosts.length;
+    const scheduledPosts = allUserPosts.filter(
+      (p) => p.status === PostStatus.SCHEDULED
+    ).length;
+    const publishedPosts = allUserPosts.filter(
+      (p) => p.status === PostStatus.PUBLISHED
+    ).length;
+    const failedJobs = allUserPosts.reduce(
+      (acc, p) =>
+        acc + p.publishJobs.filter((j) => j.status === JobStatus.FAILED).length,
+      0
+    );
+
+    return NextResponse.json({
+      metrics: {
+        totalPosts,
+        scheduledPosts,
+        publishedPosts,
+        failedJobs,
+      },
+      posts,
+    });
+  } catch (err) {
+    console.error("[GET /api/posts Error]:", err);
+    return NextResponse.json(
+      { error: err instanceof Error ? err.message : "Failed to load posts" },
+      { status: 500 }
+    );
+  }
 }
 
 export async function POST(req: NextRequest) {

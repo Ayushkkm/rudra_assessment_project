@@ -220,7 +220,7 @@ export function DashboardApp({
       if (manual) setRefreshing(true);
       try {
         const qs = statusFilter !== "ALL" ? `?status=${statusFilter}` : "";
-        const res = await fetch(`/api/posts${qs}`);
+        const res = await fetch(`/api/posts${qs}`, { cache: "no-store" });
         if (res.status === 401) {
           onLogout();
           return;
@@ -229,15 +229,17 @@ export function DashboardApp({
         if (res.ok) {
           setMetrics(data.metrics);
           setPosts(data.posts);
+        } else if (manual) {
+          showToast("err", data.error || "Failed to load posts");
         }
       } catch {
-        // silent background poll failure
+        if (manual) showToast("err", "Network error loading posts");
       } finally {
         setLoadingPosts(false);
         if (manual) setRefreshing(false);
       }
     },
-    [statusFilter, onLogout]
+    [statusFilter, onLogout, showToast]
   );
 
   useEffect(() => {
@@ -354,6 +356,11 @@ export function DashboardApp({
       setCta("");
       setValidation(null);
       setFeedback("");
+      if (data.post) {
+        setPosts((prev) => [data.post, ...prev]);
+        setMetrics((m) => ({ ...m, totalPosts: m.totalPosts + 1 }));
+      }
+      setStatusFilter("ALL");
       void fetchPosts();
     } catch {
       showToast("err", "Network error saving post");
@@ -374,6 +381,9 @@ export function DashboardApp({
       if (!res.ok) {
         showToast("err", data.error || "Approval failed");
         return;
+      }
+      if (data.post) {
+        setPosts((prev) => prev.map((p) => (p.id === postId ? data.post : p)));
       }
       showToast("ok", "Post approved! Ready for immediate or scheduled publishing.");
       void fetchPosts();
@@ -398,6 +408,9 @@ export function DashboardApp({
       if (!res.ok) {
         showToast("err", data.error || "Rejection failed");
         return;
+      }
+      if (data.post) {
+        setPosts((prev) => prev.map((p) => (p.id === postId ? data.post : p)));
       }
       setRejectingPostId(null);
       setRejectReason("");
@@ -431,6 +444,9 @@ export function DashboardApp({
         showToast("err", data.error || "Failed to update post");
         return;
       }
+      if (data.post) {
+        setPosts((prev) => prev.map((p) => (p.id === postId ? data.post : p)));
+      }
       setEditingPostId(null);
       showToast("ok", "Post updated, re-validated, and queued for approval.");
       void fetchPosts();
@@ -460,6 +476,9 @@ export function DashboardApp({
       if (!res.ok) {
         showToast("err", data.error || "Failed to enqueue publish job");
         return;
+      }
+      if (data.post) {
+        setPosts((prev) => prev.map((p) => (p.id === postId ? data.post : p)));
       }
       showToast(
         "ok",
